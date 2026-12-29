@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="author" content="TaiOne">
   <meta name="theme-color" content="#f5f3ec">
-  <meta name="description" content="apr-lab — a simple offline counter for phones, tablets and desktops.">
+  <meta name="description" content="APR Lab — offline true loan APR &amp; EAR unmasker revealing the real borrowing cost behind upfront origination fees, monthly service charges, and forfeited cash discounts on 0% installments.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="apr-lab">
-  <meta property="og:description" content="apr-lab — a simple offline counter for phones, tablets and desktops.">
-  <title>apr-lab</title>
+  <meta property="og:title" content="APR Lab — True Loan APR &amp; Fee Unmasker">
+  <meta property="og:description" content="Expose the true Nominal APR and Effective Annual Rate (EAR / TAEG) hidden behind upfront loan fees, monthly admin fees, and 0% installments vs cash discounts.">
+  <title>APR Lab — True Loan APR &amp; Fee Unmasker</title>
   <!-- web:head -->
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/app-192.png">
@@ -17,6 +17,9 @@
   <link rel="stylesheet" href="./style.css">
   <script defer src="./version.js"></script>
   <script defer src="./locales.js"></script>
+  <script defer src="./calc-kit.js"></script>
+  <script defer src="./calc-descriptor.js"></script>
+  <script defer src="./calc.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./site.js"></script>
   <script defer src="./download.js"></script>
@@ -25,28 +28,296 @@
 </head>
 <body>
   <main>
-    <header>
-      <strong dir="ltr">apr-lab</strong>
-      <small id="version" dir="ltr"></small>
-      <button id="help" aria-label="Help" aria-haspopup="dialog">?</button>
+    <header class="topbar">
+      <div class="brand">
+        <div class="title-row">
+          <svg class="brand-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M6 16V9"/><path d="M12 16V5"/><path d="M18 16v-4"/><circle cx="18" cy="7" r="2.2"/></svg>
+          <strong id="appTitle">APR Lab — True Loan APR &amp; Fee Unmasker</strong>
+        </div>
+        <span class="ver-wrap" dir="ltr">
+          <small id="version"></small>
+          <small class="beta-tag">· Beta</small>
+          <small class="byline">by TaiOne</small>
+        </span>
+      </div>
+      <div class="top-actions">
+        <button id="undoStepBtn" type="button" class="icon-btn" aria-label="Undo" disabled>↶</button>
+        <button id="redoStepBtn" type="button" class="icon-btn" aria-label="Redo" disabled>↷</button>
+        <button id="help" type="button" class="icon-btn" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
     </header>
-    <output id="value" dir="ltr">0</output>
-    <section dir="ltr">
-      <button id="subtract" aria-label="−1">−</button>
-      <button id="add" aria-label="+1">+</button>
-    </section>
-    <button id="reset" data-text="clear">Clear</button>
+
+    <div id="storageBanner" class="storage-banner" role="status" hidden>
+      <span data-text="storageRecoveryMsg">Saved settings use a newer or unreadable format. Running on safe defaults.</span>
+      <button id="recoverStorageBtn" type="button" class="btn-ghost" data-text="storageRecoverBtn">Reset saved data</button>
+    </div>
+
+    <div id="errorBanner" class="storage-banner" role="alert" hidden>
+      <span data-text="errorRecovery">Unexpected error. Reset inputs or reload.</span>
+      <button id="errorReset" type="button" class="btn-ghost" data-text="reset">Reset</button>
+    </div>
+
+    <div class="workbench-grid">
+      <div class="results-col">
+        <section class="card hero-card" aria-live="polite">
+          <div class="hero-head">
+            <span class="label" data-text="heroLabel">True Nominal APR (12 × r_m)</span>
+            <span id="statusPill" class="status-pill" data-status="warn">+6.29% hidden markup</span>
+          </div>
+
+          <div class="hero-metric">
+            <output id="trueAprOut" dir="ltr">12.29%</output>
+            <span id="earInlineOut" class="sub-metric num" dir="ltr">EAR / TAEG: 13.01% · r_m: 1.0242%</span>
+          </div>
+
+          <div class="compare-bars" aria-hidden="true">
+            <div class="bar-row">
+              <span class="bar-label" data-text="barStatedLabel">Stated rate</span>
+              <div class="bar-track"><span id="barStatedFill" class="bar-fill bar-stated" style="width:46.1%"></span></div>
+              <strong id="barStatedVal" class="bar-val num" dir="ltr">6.00%</strong>
+            </div>
+            <div class="bar-row">
+              <span class="bar-label" data-text="barAprLabel">True APR</span>
+              <div class="bar-track"><span id="barAprFill" class="bar-fill bar-apr" style="width:94.5%"></span></div>
+              <strong id="barAprVal" class="bar-val num accent-text" dir="ltr">12.29%</strong>
+            </div>
+            <div class="bar-row">
+              <span class="bar-label" data-text="barEarLabel">Effective EAR</span>
+              <div class="bar-track"><span id="barEarFill" class="bar-fill bar-ear" style="width:100%"></span></div>
+              <strong id="barEarVal" class="bar-val num warn-text" dir="ltr">13.01%</strong>
+            </div>
+          </div>
+
+          <div class="hero-foot-grid">
+            <div class="foot-cell">
+              <span class="muted" data-text="kpiNetProceedsLabel">Day-0 Net Cash Received</span>
+              <strong id="kpiNetProceedsOut" class="num" dir="ltr">$9,600.00</strong>
+            </div>
+            <div class="foot-cell">
+              <span class="muted" data-text="kpiMonthlyPayLabel">Monthly Out-of-Pocket</span>
+              <strong id="kpiMonthlyPayOut" class="num" dir="ltr">$453.21 / mo</strong>
+            </div>
+            <div class="foot-cell">
+              <span class="muted" data-text="kpiMarkupLabel">Hidden APR Markup</span>
+              <strong id="kpiMarkupOut" class="num warn-text" dir="ltr">+6.29%</strong>
+            </div>
+            <div class="foot-cell">
+              <span class="muted" data-text="kpiTotalCostLabel">Total Borrowing Cost</span>
+              <strong id="kpiTotalCostOut" class="num" dir="ltr">$1,276.94</strong>
+            </div>
+          </div>
+
+          <p id="insightBanner" class="insight-banner"></p>
+        </section>
+
+        <section class="card audit-card">
+          <div class="hero-head">
+            <h2 class="card-title" data-text="auditCardTitle">Penny-Exact Cashflow Audit</h2>
+            <span id="auditBadge" class="status-pill" data-status="ok">24 mo · NPV = 0</span>
+          </div>
+
+          <div class="breakdown-grid">
+            <div class="bd-cell">
+              <span data-text="auditRegPayLabel">Regular Monthly Payment</span>
+              <strong id="auditRegPayOut" class="num accent-text" dir="ltr">$453.21 × 23</strong>
+            </div>
+            <div class="bd-cell">
+              <span data-text="auditFinalPayLabel">Final Month Payment</span>
+              <strong id="auditFinalPayOut" class="num" dir="ltr">$453.11 (mo 24)</strong>
+            </div>
+            <div class="bd-cell">
+              <span data-text="auditCostSplitLabel">Interest vs Fees / Discount</span>
+              <strong id="auditCostSplitOut" class="num" dir="ltr">$636.94 + $640.00</strong>
+            </div>
+            <div class="bd-cell">
+              <span data-text="auditTotalPaidLabel">Total Repaid (t = 1..N)</span>
+              <strong id="auditTotalPaidOut" class="num" dir="ltr">$10,876.94</strong>
+            </div>
+          </div>
+
+          <p class="statutory-bar" data-text="formulaRuleBar">Exact BigInt minor-unit amortization · APR = 12 × r_m (Reg Z) · EAR = (1 + r_m)^12 − 1 (TAEG)</p>
+          <div class="trace-meta" dir="ltr">
+            <span data-text="traceLabel">Formula model:</span>
+            <code id="traceRuleVal">global-apr-lab-v1 · 2000-01-01</code>
+          </div>
+
+          <button id="shareIncludeScenarioBtn" type="button" class="privacy-optin-btn" aria-pressed="false">
+            <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span data-text="shareIncludeScenarioLabel">Include my loan, fee &amp; discount figures in shared link</span>
+          </button>
+
+          <div class="action-row">
+            <button id="shareBtn" type="button" class="btn-primary">
+              <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/></svg>
+              <span data-text="shareResultBtn">Share</span>
+            </button>
+            <button id="copySummary" type="button" class="btn-secondary">
+              <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span data-text="copySummary">Copy Breakdown</span>
+            </button>
+            <button id="exportCsvBtn" type="button" class="btn-ghost" data-text="exportCsvBtn">CSV</button>
+            <button id="printBtn" type="button" class="btn-ghost" data-text="printBtn">Print</button>
+            <button id="resetBtn" type="button" class="btn-ghost" data-text="reset">Reset</button>
+          </div>
+
+          <div id="copyFallbackBox" class="copy-fallback" hidden>
+            <div class="copy-fallback-head">
+              <label for="copyFallbackArea" data-text="copyManualHint">Select and copy the breakdown:</label>
+              <button id="closeCopyFallbackBtn" type="button" class="btn-ghost" data-text="close">Close</button>
+            </div>
+            <textarea id="copyFallbackArea" rows="4" readonly></textarea>
+          </div>
+
+          <p id="disclaimerShort" class="disclaimer" data-text="disclaimerShort"></p>
+        </section>
+      </div>
+
+      <div class="controls-col">
+        <section class="card controls-card">
+          <div class="field">
+            <span class="label" data-text="presetLabel">Quick Realistic Scenarios</span>
+            <div class="preset-grid" role="group">
+              <button id="presetFeeLoanBtn" type="button" class="preset-btn" data-scenario="feeLoanStd" aria-pressed="true" data-text="presetFeeLoan">4% Origination Fee</button>
+              <button id="presetZeroCashBtn" type="button" class="preset-btn" data-scenario="zeroCashOff" aria-pressed="false" data-text="presetZeroCash">0% vs 5% Cash Off</button>
+              <button id="presetMonthlyTrapBtn" type="button" class="preset-btn" data-scenario="monthlyTrap" aria-pressed="false" data-text="presetMonthlyTrap">Monthly Fee Trap</button>
+              <button id="presetLongLoanBtn" type="button" class="preset-btn" data-scenario="longAutoHome" aria-pressed="false" data-text="presetLongLoan">10y Auto / Home</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label" data-text="modeCurrencyLabel">Borrowing Structure &amp; Display Symbol</span>
+            <div class="mode-currency-row">
+              <div class="seg-row-2" role="group">
+                <button type="button" class="seg-btn" data-scenario-mode="feeLoan" aria-pressed="true" data-text="modeFeeLoan">Fee Loan</button>
+                <button type="button" class="seg-btn" data-scenario-mode="zeroInstallment" aria-pressed="false" data-text="modeZeroInstallment">0% vs Cash Off</button>
+              </div>
+              <select id="currencySelect" aria-label="Display currency symbol" dir="ltr">
+                <option value="$">$</option>
+                <option value="€">€</option>
+                <option value="£">£</option>
+                <option value="¥">¥</option>
+                <option value="NT$">NT$</option>
+                <option value="₩">₩</option>
+                <option value="₹">₹</option>
+                <option value="" data-text="currencyNone">No symbol</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="num-grid">
+            <div class="field">
+              <label id="principalFieldLabel" for="loanPrincipal" class="label" data-text="loanPrincipalLabel">Loan Principal</label>
+              <div class="stepper">
+                <button id="principalDown" type="button" aria-label="-500">−500</button>
+                <input size="1" id="loanPrincipal" type="text" inputmode="numeric" autocomplete="off" data-min="100" data-max="100000000" data-step="1" value="10000">
+                <button id="principalUp" type="button" aria-label="+500">+500</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="termMonths" class="label" data-text="termMonthsLabel">Repayment Term (Months)</label>
+              <div class="stepper">
+                <button id="termDown" type="button" aria-label="-1">−1</button>
+                <input size="1" id="termMonths" type="text" inputmode="numeric" autocomplete="off" data-min="1" data-max="360" data-step="1" value="24">
+                <button id="termUp" type="button" aria-label="+1">+1</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="term-pills-row" role="group">
+            <button type="button" class="term-pill" data-quick-term="6">6m</button>
+            <button type="button" class="term-pill" data-quick-term="12">12m</button>
+            <button type="button" class="term-pill" data-quick-term="24" aria-pressed="true">24m</button>
+            <button type="button" class="term-pill" data-quick-term="36">36m</button>
+            <button type="button" class="term-pill" data-quick-term="60">60m</button>
+          </div>
+
+          <div id="feeLoanFields" class="num-grid">
+            <div class="field">
+              <label for="statedRatePct" class="label" data-text="statedRateLabel">Stated Nominal Rate (% / yr)</label>
+              <div class="stepper">
+                <button id="rateDown" type="button" aria-label="-0.25">−0.25</button>
+                <input size="1" id="statedRatePct" type="text" inputmode="decimal" autocomplete="off" data-min="0" data-max="60" data-step="0.01" value="6.00">
+                <button id="rateUp" type="button" aria-label="+0.25">+0.25</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="upfrontFee" class="label" data-text="upfrontFeeLabel">Upfront Origination / Handling Fee</label>
+              <div class="stepper">
+                <button id="upfrontDown" type="button" aria-label="-50">−50</button>
+                <input size="1" id="upfrontFee" type="text" inputmode="numeric" autocomplete="off" data-min="0" data-max="50000000" data-step="1" value="400">
+                <button id="upfrontUp" type="button" aria-label="+50">+50</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="zeroInstallmentFields" class="num-grid" hidden>
+            <div class="field">
+              <label for="forfeitedCashDiscount" class="label" data-text="cashDiscountLabel">Forfeited Cash Discount (Day 0)</label>
+              <div class="stepper">
+                <button id="discountDown" type="button" aria-label="-50">−50</button>
+                <input size="1" id="forfeitedCashDiscount" type="text" inputmode="numeric" autocomplete="off" data-min="0" data-max="50000000" data-step="1" value="500">
+                <button id="discountUp" type="button" aria-label="+50">+50</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="installmentHandlingFee" class="label" data-text="handlingFeeLabel">Upfront Card / Setup Fee</label>
+              <div class="stepper">
+                <button id="handlingDown" type="button" aria-label="-25">−25</button>
+                <input size="1" id="installmentHandlingFee" type="text" inputmode="numeric" autocomplete="off" data-min="0" data-max="50000000" data-step="1" value="0">
+                <button id="handlingUp" type="button" aria-label="+25">+25</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="monthly-fee-box">
+            <div class="field">
+              <label for="monthlyFee" class="label" data-text="monthlyFeeLabel">Recurring Monthly Account / Service Fee</label>
+              <div class="stepper">
+                <button id="monthlyFeeDown" type="button" aria-label="-5">−5</button>
+                <input size="1" id="monthlyFee" type="text" inputmode="numeric" autocomplete="off" data-min="0" data-max="1000000" data-step="1" value="10">
+                <button id="monthlyFeeUp" type="button" aria-label="+5">+5</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
+
   <dialog aria-labelledby="guide">
     <form method="dialog">
       <h2 id="guide" data-text="help">Help</h2>
       <button id="close" aria-label="Close">×</button>
     </form>
+
     <div class="lang-row">
       <label for="language" data-text="language">Language</label>
       <select id="language" aria-label="Language"></select>
     </div>
-    <button id="share" type="button" data-text="share">Share</button>
+
+    <button id="share" type="button" class="share-top-btn">
+      <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/></svg>
+      <span data-text="share">Share</span>
+    </button>
+
+    <section class="help-section">
+      <h3 data-text="rulesHeading">Nominal APR (12 × r_m) vs Effective EAR / TAEG</h3>
+      <p data-text="rulesBody"></p>
+    </section>
+
+    <section class="help-section">
+      <h3 data-text="zeroInstallHelpHeading">Why “0% Installment” vs Cash Discount Has a Hidden APR</h3>
+      <p data-text="zeroInstallHelpBody"></p>
+    </section>
+
+    <section class="help-section">
+      <h3 data-text="scopeHeading">Global Currency-Agnostic Design &amp; Local Privacy</h3>
+      <p data-text="scopeBody"></p>
+    </section>
+
     <!-- web:install -->
     <button id="update" type="button" data-text="checkUpdate" hidden>Check for updates and install</button>
     <p data-text="browserUpdates"></p>
@@ -68,6 +339,7 @@
     <h3>Android</h3>
     <p data-text="installAndroid"></p>
     <!-- /web:install -->
+
     <footer>
       <p data-text="author"></p>
       <div class="footer-links">
@@ -77,6 +349,10 @@
       </div>
     </footer>
   </dialog>
-  <div id="toast" popover="manual" role="status" aria-live="polite"></div>
+
+  <div id="toast" popover="manual" role="status" aria-live="polite">
+    <span id="toastText"></span>
+    <button id="undoBtn" type="button" hidden data-text="undo">Undo</button>
+  </div>
 </body>
 </html>

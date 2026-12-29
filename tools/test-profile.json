@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "draft",
+  "status": "confirmed",
   "device": "general",
   "checkedVersion": "v001",
   "sources": [
@@ -10,14 +10,14 @@
       "source": "webapp-kit/design.md",
       "section": "適用範圍與裝置優先順序",
       "scope": "一般全裝置工具的共同起點",
-      "reason": "依實際用途確認輸入與支援範圍",
+      "reason": "全球通用真實借貸年利率（APR／EAR）、開辦費預扣與零利率分期 vs 現金折扣拆解工具，支援手機直橫向與桌機雙欄即時對照及 A4 列印",
       "version": "R219 r3"
     }
   ],
   "tasks": [
     {
       "id": "main",
-      "name": "完成一次主要操作",
+      "name": "輸入貸款本金／商品分期總價、開辦費、每月帳管費或放棄之現金折扣，即時揭露真實名目年利率（APR）與複利有效年利率（EAR）及分角現金流稽核",
       "sources": [
         "devices"
       ],
@@ -37,9 +37,9 @@
             "max": [1024, 1366]
           },
           "dpr": [1],
-          "minimum": "可觸控並讀到結果",
+          "minimum": "首屏即見真實 APR、有效年利率 EAR 與隱藏成本比較條，可觸控切換手續費貸款／零利率分期並讀取明細",
           "fallback": "保留可讀內容及可用操作",
-          "reason": "行動直向操作"
+          "reason": "門市刷卡分期、購車或信貸簽約前手機即時驗算"
         },
         {
           "id": "landscape",
@@ -56,9 +56,9 @@
             "max": [1366, 1024]
           },
           "dpr": [1],
-          "minimum": "可觸控並讀到結果",
+          "minimum": "旋轉後仍可觸控調整期數與費用並讀到真實 APR 與 EAR",
           "fallback": "保留可讀內容及可用操作",
-          "reason": "旋轉後仍可完成操作"
+          "reason": "行動橫向與平板分割畫面比較"
         },
         {
           "id": "desktop",
@@ -76,9 +76,9 @@
             "max": [1920, 1080]
           },
           "dpr": [1],
-          "minimum": "可用滑鼠或鍵盤操作",
+          "minimum": "雙欄一屏左調借貸／分期條件、右看真實 APR／EAR 與末期分角尾差稽核，支援 CSV 匯出與乾淨 A4 列印",
           "fallback": "保留可讀內容及可用操作",
-          "reason": "桌面與分割視窗"
+          "reason": "桌面與分割視窗深度信貸、車貸與分期方案評估"
         }
       ]
     }

@@ -385,3 +385,178 @@ test('interactive controls with ids in index.html are wired in scripts', () => {
     assert.ok(wired, `Orphan <${tag} id="${id}"> in index.html is never referenced by any script`);
   }
 });
+
+test('domain math: all 8 independent Oracles match AprLabCalc adapter & BigInt engine identically', () => {
+  const AprLabCalc = createRequire(import.meta.url)('../calc.js');
+  const oracleDoc = JSON.parse(read('tools/oracles/index.json'));
+  assert.ok(oracleDoc.cases.length >= 7, 'Expected at least 7 independent Oracles');
+
+  for (const oc of oracleDoc.cases) {
+    const strict = AprLabCalc.evaluateStrictRaw(oc.input);
+    assert.equal(strict.ok, true, `Oracle ${oc.id} failed strict evaluation: ${strict.error}`);
+    const out = strict.evalRes.snapshot.outputs;
+    for (const [k, expected] of Object.entries(oc.expected)) {
+      const actual = typeof out[k] === 'bigint' ? out[k].toString() : out[k];
+      assert.deepEqual(actual, expected, `Oracle ${oc.id} mismatch on ${k}`);
+    }
+    const proj = AprLabCalc.projectAprFromStrict(strict);
+    assert.equal(proj.ok, true);
+  }
+});
+
+test('domain closed-form & NPV sign-bracket proof at solved monthly IRR across all positive-cost Oracles', () => {
+  const AprLabCalc = createRequire(import.meta.url)('../calc.js');
+  const CK = createRequire(import.meta.url)('../calc-kit.js');
+  const oracleDoc = JSON.parse(read('tools/oracles/index.json'));
+  const SCALE = 10n ** 18n;
+
+  // 1-month exact closed-form check: NetProceeds = 1000, Payment_1 = 1020 -> r_m = 2.00% -> APR = 24.00%, EAR = (1.02)^12 - 1 = 26.82%
+  const oneMonth = AprLabCalc.calculateAprLab({
+    scenarioMode: 'zeroInstallment',
+    loanPrincipal: '1020',
+    termMonths: '1',
+    forfeitedCashDiscount: '20',
+    installmentHandlingFee: '0',
+    monthlyFee: '0'
+  });
+  assert.equal(oneMonth.ok, true);
+  assert.equal(oneMonth.netProceedsCents, 100000);
+  assert.equal(oneMonth.regPaymentCents, 102000);
+  assert.equal(oneMonth.monthlyRateMicroPct, 20000);
+  assert.equal(oneMonth.trueAprBps, 2400);
+  assert.equal(oneMonth.trueEarBps, 2682);
+  assert.equal(AprLabCalc.evaluateExactScheduleBorrowerNpv(oneMonth.config, 2n * (10n ** 16n)), 0n);
+
+  // NPV Sign-Bracket Proof across all Oracles: NPV_borrower(r_low) <= 0 <= NPV_borrower(r_high) within ±1 micro-pct (±0.0001% monthly)
+  for (const oc of oracleDoc.cases) {
+    const proj = AprLabCalc.calculateAprLab(oc.input);
+    assert.equal(proj.ok, true);
+    if (proj.totalCostCents === 0) {
+      assert.equal(proj.trueAprBps, 0);
+      assert.equal(proj.trueEarBps, 0);
+      assert.equal(AprLabCalc.evaluateExactScheduleBorrowerNpv(proj.config, 0n), 0n);
+      continue;
+    }
+    // trueAprMicroPct is 12 * r_m * 10^6 -> r_m * 10^18 = trueAprMicroPct * 10^12 / 12
+    // Bracket within ±1 micro-basis-point (±10^-7 = 0.00001% monthly = 10^11 in 10^18 scale!)
+    const rCenter = CK.divRoundBigInt(BigInt(proj.trueAprMicroPct) * (10n ** 12n), 12n, 'HALF_EVEN');
+    const tol = 10n ** 11n; // 1 micro-basis-point (10^-7)
+    const rLow = rCenter > tol ? rCenter - tol : 0n;
+    const rHigh = rCenter + tol;
+    const npvLow = AprLabCalc.evaluateExactScheduleBorrowerNpv(proj.config, rLow);
+    const npvHigh = AprLabCalc.evaluateExactScheduleBorrowerNpv(proj.config, rHigh);
+    assert.ok(npvLow <= 0n, `Oracle ${oc.id}: expected NPV(r_low) <= 0, got ${npvLow}`);
+    assert.ok(npvHigh >= 0n, `Oracle ${oc.id}: expected NPV(r_high) >= 0, got ${npvHigh}`);
+  }
+});
+
+test('domain cross-field retraction & non-persistence when upfrontFee or forfeitedDiscount >= loanPrincipal', () => {
+  const AprLabCalc = createRequire(import.meta.url)('../calc.js');
+  const CK = createRequire(import.meta.url)('../calc-kit.js');
+
+  const stateSchema = CK.createStrictStateSchema({
+    scenarioMode: { type: 'enum', options: [...AprLabCalc.SCENARIO_MODES], default: 'feeLoan' },
+    currencySymbol: { type: 'enum', options: [...AprLabCalc.CURRENCY_OPTIONS], default: '$', optionalInV1: true },
+    loanPrincipal: { type: 'int', min: 100, max: 100000000, default: 10000, v2String: true },
+    statedRateBps: { type: 'int', min: 0, max: 6000, default: 600, v2String: false },
+    termMonths: { type: 'int', min: 1, max: 360, default: 24, v2String: false },
+    upfrontFee: { type: 'int', min: 0, max: 50000000, default: 400, v2String: true },
+    forfeitedCashDiscount: { type: 'int', min: 0, max: 50000000, default: 500, v2String: true, optionalInV1: true },
+    installmentHandlingFee: { type: 'int', min: 0, max: 50000000, default: 0, v2String: true, optionalInV1: true },
+    monthlyFee: { type: 'int', min: 0, max: 1000000, default: 10, v2String: true }
+  }, {
+    normalizeState: AprLabCalc.normalizeStateRuntime,
+    crossCheck: AprLabCalc.isValidCrossFieldConfig
+  });
+
+  // Fee loan boundary: 9999 valid, 10000 & 10500 strictly retracted and refused by storage controller
+  const validEdge = AprLabCalc.calculateAprLab({ scenarioMode: 'feeLoan', loanPrincipal: '10000', upfrontFee: '9999' });
+  assert.equal(validEdge.ok, true);
+  assert.equal(validEdge.netProceedsCents, 100);
+  assert.equal(validEdge.earDisplayCapped, true);
+
+  for (const badState of [
+    { ...stateSchema.defaultRuntime, scenarioMode: 'feeLoan', loanPrincipal: 10000, upfrontFee: 10000 },
+    { ...stateSchema.defaultRuntime, scenarioMode: 'feeLoan', loanPrincipal: 10000, upfrontFee: 12000 },
+    { ...stateSchema.defaultRuntime, scenarioMode: 'zeroInstallment', loanPrincipal: 5000, forfeitedCashDiscount: 4500, installmentHandlingFee: 500 }
+  ]) {
+    assert.equal(AprLabCalc.isValidCrossFieldConfig(badState), false);
+    assert.equal(stateSchema.isValidRuntime(badState), false);
+    const evalBad = AprLabCalc.evaluateStrictRaw(badState);
+    assert.equal(evalBad.ok, false);
+
+    // Prove createRevisionSafeStorage refuses to persist invalid cross-field state
+    const mem = new Map();
+    const storage = CK.createRevisionSafeStorage({
+      appId: 'apr-lab',
+      defaultState: stateSchema.defaultV2,
+      validateV2: stateSchema.isValidV2,
+      transformV1ToV2: stateSchema.transformV1ToV2,
+      projectV2ToV1: stateSchema.projectV2ToV1,
+      adapter: {
+        get: k => (mem.has(k) ? mem.get(k) : null),
+        set: (k, v) => { mem.set(k, v); return true; },
+        remove: k => { mem.delete(k); return true; }
+      }
+    });
+    const saveRes = storage.save(stateSchema.runtimeToV2(badState));
+    assert.equal(saveRes.saved, false);
+    assert.equal(mem.has('apr-lab.state.v2'), false);
+  }
+});
+
+test('domain input hygiene: comma/dot rate equivalence, malformed separator rejection & scenario hash tamper defense', () => {
+  const AprLabCalc = createRequire(import.meta.url)('../calc.js');
+  const dotRate = AprLabCalc.calculateAprLab({ statedRatePct: '7.25' });
+  const commaRate = AprLabCalc.calculateAprLab({ statedRatePct: '7,25' });
+  assert.equal(dotRate.ok, true);
+  assert.equal(commaRate.ok, true);
+  assert.equal(dotRate.trueAprBps, commaRate.trueAprBps);
+  assert.equal(dotRate.trueEarBps, commaRate.trueEarBps);
+
+  // Reject hundred-fold separator inflation traps & excess decimals
+  for (const [field, badVal] of [
+    ['loanPrincipal', '10,000'],
+    ['loanPrincipal', '10000.50'],
+    ['loanPrincipal', '10000,50'],
+    ['loanPrincipal', '1,2,3'],
+    ['upfrontFee', '400,50'],
+    ['statedRatePct', '6.125'],
+    ['statedRatePct', '60.01'],
+    ['termMonths', '24.5'],
+    ['termMonths', '0']
+  ]) {
+    const check = AprLabCalc.evaluateStrictRaw({ [field]: badVal });
+    assert.equal(check.ok, false, `Expected ${field}="${badVal}" to be rejected`);
+  }
+
+  // Scenario hash round-trip & tamper rejection
+  const cleanSt = AprLabCalc.normalizeStateRuntime({ ...AprLabCalc.PRESET_SCENARIOS.zeroCashOff, currencySymbol: '€' });
+  const hash = AprLabCalc.encodeScenarioHash(cleanSt);
+  assert.ok(hash.startsWith('#s='));
+  assert.deepEqual(AprLabCalc.parseScenarioHash(hash), cleanSt);
+  assert.equal(AprLabCalc.parseScenarioHash('#s=bad|payload'), null);
+  // Tampering discount >= stickerPrice in hash must be rejected
+  const tamperedHash = AprLabCalc.encodeScenarioHash({ ...cleanSt, forfeitedCashDiscount: 10000 });
+  assert.equal(AprLabCalc.parseScenarioHash(tamperedHash), null);
+
+  // Zero-fee minor-unit rounding drift case (100 / 360m / 40.00%) reflects non-zero hiddenMarkupBps
+  const driftLoan = AprLabCalc.calculateAprLab({
+    scenarioMode: 'feeLoan',
+    loanPrincipal: '100',
+    statedRatePct: '40.00',
+    termMonths: '360',
+    upfrontFee: '0',
+    monthlyFee: '0'
+  });
+  assert.equal(driftLoan.ok, true);
+  assert.equal(driftLoan.totalFeesAndDiscountCents, 0);
+  assert.notEqual(driftLoan.hiddenMarkupBps, 0);
+
+  // UI formatting & single-month audit display hygiene checks in app.js
+  const appSrc = read('app.js');
+  assert.match(appSrc, /res\.totalFeesAndDiscountCents === 0 && res\.hiddenMarkupBps === 0/);
+  assert.match(appSrc, /t\.insightRoundingDriftFmt/);
+  assert.match(appSrc, /if \(res\.periodsActual === 1\) \{\s*el\('auditRegPayOut'\)\.textContent = '—';/);
+  assert.match(appSrc, /const mag = Math\.round\(Math\.abs\(n\) \* \(10 \*\* decimals\)\);\s*const neg = n < 0 && mag > 0 \? '−' : '';/);
+});

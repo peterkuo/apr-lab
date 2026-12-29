@@ -1,0 +1,688 @@
+{
+  "schemaVersion": "1.0.0",
+  "appId": "apr-lab",
+  "cases": [
+    {
+      "id": "APR-O1-PURE-ZERO-FEE-12PCT-12M",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "12-CFR-1026.22-Nominal-APR",
+        "Actuarial-Annuity-IRR-Identity"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "10000",
+        "statedRatePct": "12.00",
+        "termMonths": "12",
+        "upfrontFee": "0",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "0"
+      },
+      "expected": {
+        "netProceedsCents": "1000000",
+        "regPaymentCents": "88849",
+        "finalPaymentCents": "88847",
+        "periodsActual": "12",
+        "statedInterestCents": "66186",
+        "totalPaidCents": "1066186",
+        "totalCostCents": "66186",
+        "monthlyRateMicroPct": "10000",
+        "trueAprBps": "1200",
+        "trueEarBps": "1268",
+        "hiddenMarkupBps": "0"
+      },
+      "derivation": [
+        "Principal = 10,000.00 (1,000,000 cents), stated rate = 12.00% nominal (1.00%/mo), 12 months, zero fees -> NetProceeds_0 = 1,000,000 cents",
+        "Annuity payment = round_half_up(1,000,000 * 0.01 * 1.01^12 / (1.01^12 - 1)) = 88,849 cents (888.49) for months 1..11, final month 12 clears exact remainder = 88,847 cents (888.47); TotalPaid = 1,066,186 cents",
+        "Monthly IRR r_m ≈ 1.000010% (10,000 micro-pct) -> Nominal APR = 12 * r_m = 12.00% (1,200 bps); EAR = (1 + r_m)^12 - 1 = 1.0100001^12 - 1 = 12.6826% -> 1,268 bps (12.68%)"
+      ]
+    },
+    {
+      "id": "APR-O2-ZERO-RATE-ZERO-FEE-EXACT",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "Zero-Cost-Borrowing-Identity"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "12000",
+        "statedRatePct": "0.00",
+        "termMonths": "12",
+        "upfrontFee": "0",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "0"
+      },
+      "expected": {
+        "netProceedsCents": "1200000",
+        "regPaymentCents": "100000",
+        "finalPaymentCents": "100000",
+        "totalPaidCents": "1200000",
+        "totalCostCents": "0",
+        "monthlyRateMicroPct": "0",
+        "trueAprBps": "0",
+        "trueEarBps": "0",
+        "hiddenMarkupBps": "0"
+      },
+      "derivation": [
+        "NetProceeds_0 = 12,000.00 (1,200,000 cents); 12 equal monthly repayments of 1,000.00 (100,000 cents) -> TotalPaid = 1,200,000 cents",
+        "TotalCost = TotalPaid - NetProceeds_0 = 0 cents -> NPV(0) = 0 exact -> r_monthly = 0.0000%, True APR = 0.00%, EAR = 0.00%"
+      ]
+    },
+    {
+      "id": "APR-O3-ZERO-INSTALLMENT-VS-5PCT-CASH-DISCOUNT",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "Consumer-Credit-Forfeited-Cash-Discount-Equivalence",
+        "12-CFR-1026.22-Nominal-APR"
+      ],
+      "input": {
+        "scenarioMode": "zeroInstallment",
+        "loanPrincipal": "10000",
+        "statedRatePct": "0.00",
+        "termMonths": "12",
+        "upfrontFee": "0",
+        "forfeitedCashDiscount": "500",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "0"
+      },
+      "expected": {
+        "netProceedsCents": "950000",
+        "upfrontDeductionCents": "50000",
+        "regPaymentCents": "83333",
+        "finalPaymentCents": "83337",
+        "totalPaidCents": "1000000",
+        "totalCostCents": "50000",
+        "monthlyRateMicroPct": "7981",
+        "trueAprBps": "958",
+        "trueAprMicroPct": "95770",
+        "trueEarBps": "1001",
+        "trueEarMicroPct": "100088",
+        "hiddenMarkupBps": "958"
+      },
+      "derivation": [
+        "Sticker price = 10,000.00 vs 500.00 cash discount today -> choosing 12-month 0% installment equals borrowing NetProceeds_0 = 9,500.00 (950,000 cents) at t=0",
+        "Repayments: round_half_up(1,000,000 / 12) = 83,333 cents (833.33) for t=1..11, and 1,000,000 - 11*83,333 = 83,337 cents (833.37) at t=12; TotalCost = 50,000 cents",
+        "Unique root of 950,000 = sum_{t=1}^{11} 83,333/(1+r)^t + 83,337/(1+r)^12 is r_m = 0.798085% (7,981 micro-pct)",
+        "Nominal APR = 12 * 0.798085% = 9.5770% -> 958 bps (9.58%); EAR = (1.00798085)^12 - 1 = 10.0088% -> 1,001 bps (10.01%)"
+      ]
+    },
+    {
+      "id": "APR-O4-UPFRONT-ORIGINATION-FEE-SHOCK",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "12-CFR-1026.22-Prepaid-Finance-Charge-APR",
+        "EU-CCD-TAEG-Equation"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "10000",
+        "statedRatePct": "6.00",
+        "termMonths": "24",
+        "upfrontFee": "500",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "0"
+      },
+      "expected": {
+        "netProceedsCents": "950000",
+        "upfrontDeductionCents": "50000",
+        "regPaymentCents": "44321",
+        "finalPaymentCents": "44311",
+        "statedInterestCents": "63694",
+        "totalPaidCents": "1063694",
+        "totalCostCents": "113694",
+        "monthlyRateMicroPct": "9248",
+        "trueAprBps": "1110",
+        "trueEarBps": "1168",
+        "hiddenMarkupBps": "510"
+      },
+      "derivation": [
+        "10,000.00 loan at 6.00% stated rate (0.50%/mo) over 24 months: scheduled payment = 44,321 cents (443.21) for months 1..23 and 44,311 cents (443.11) at month 24; TotalPaid = 1,063,694 cents",
+        "With 500.00 upfront origination fee deducted at t=0, NetProceeds_0 = 950,000 cents; TotalCost = 1,063,694 - 950,000 = 113,694 cents",
+        "Monthly IRR r_m = 0.924823% -> True Nominal APR = 12 * r_m = 11.0979% -> 1,110 bps (11.10%, +5.10% hidden markup); EAR = (1.00924823)^12 - 1 = 11.6801% -> 1,168 bps (11.68%)"
+      ]
+    },
+    {
+      "id": "APR-O5-MONTHLY-ADMIN-FEE-SHOCK",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "Consumer-Credit-Periodic-Service-Fee-IRR"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "5000",
+        "statedRatePct": "0.00",
+        "termMonths": "6",
+        "upfrontFee": "0",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "25"
+      },
+      "expected": {
+        "netProceedsCents": "500000",
+        "regPaymentCents": "85833",
+        "finalPaymentCents": "85835",
+        "totalMonthlyFeesCents": "15000",
+        "totalPaidCents": "515000",
+        "totalCostCents": "15000",
+        "monthlyRateMicroPct": "8511",
+        "trueAprBps": "1021",
+        "trueEarBps": "1071",
+        "hiddenMarkupBps": "1021"
+      },
+      "derivation": [
+        "5,000.00 principal at 0% stated rate over 6 months: base payments = 83,333 * 5 + 83,335 cents; adding 25.00/mo (2,500 cents) yields 85,833 * 5 + 85,835 cents = 515,000 cents",
+        "Borrowing 500,000 cents at t=0 and repaying 85,833 * 5 + 85,835 cents gives r_m = 0.851129%",
+        "True Nominal APR = 12 * 0.851129% = 10.2136% -> 1,021 bps (10.21%); EAR = (1.00851129)^12 - 1 = 10.7055% -> 1,071 bps (10.71%)"
+      ]
+    },
+    {
+      "id": "APR-O6-SINGLE-MONTH-CLOSED-FORM-2PCT",
+      "kind": "boundary",
+      "origin": "independent-reference-formula",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "Closed-Form-1-Period-IRR-Identity"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "1000",
+        "statedRatePct": "0.00",
+        "termMonths": "1",
+        "upfrontFee": "0",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "20"
+      },
+      "expected": {
+        "netProceedsCents": "100000",
+        "regPaymentCents": "102000",
+        "finalPaymentCents": "102000",
+        "periodsActual": "1",
+        "totalPaidCents": "102000",
+        "totalCostCents": "2000",
+        "monthlyRateMicroPct": "20000",
+        "trueAprBps": "2400",
+        "trueAprMicroPct": "240000",
+        "trueEarBps": "2682",
+        "trueEarMicroPct": "268242",
+        "hiddenMarkupBps": "2400"
+      },
+      "derivation": [
+        "1-month closed-form check: NetProceeds_0 = 1,000.00 (100,000 cents), Payment_1 = 1,020.00 (102,000 cents)",
+        "Exact monthly rate r_m = (102,000 - 100,000) / 100,000 = 0.02 = 2.0000% exact (20,000 micro-pct)",
+        "Exact Nominal APR = 12 * 2.0000% = 24.0000% exact (2,400 bps); Exact EAR = (1.02)^12 - 1 = 0.26824179... = 26.8242% -> 2,682 bps (26.82%)"
+      ]
+    },
+    {
+      "id": "APR-O7-LONG-TERM-120M-COMBO-FEE-LOAN",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "12-CFR-1026.22-Long-Term-Amortization-IRR"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "50000",
+        "statedRatePct": "5.50",
+        "termMonths": "120",
+        "upfrontFee": "1000",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "15"
+      },
+      "expected": {
+        "netProceedsCents": "4900000",
+        "upfrontDeductionCents": "100000",
+        "regPaymentCents": "55763",
+        "finalPaymentCents": "55797",
+        "periodsActual": "120",
+        "statedInterestCents": "1511594",
+        "totalMonthlyFeesCents": "180000",
+        "totalPaidCents": "6691594",
+        "totalCostCents": "1791594",
+        "monthlyRateMicroPct": "5458",
+        "trueAprBps": "655",
+        "trueEarBps": "675",
+        "hiddenMarkupBps": "105"
+      },
+      "derivation": [
+        "50,000.00 loan at 5.50% stated rate over 120 months: base annuity = 54,263 cents (542.63) for months 1..119 and 54,297 cents at month 120; +15.00/mo fee -> 55,763 * 119 + 55,797 = 6,691,594 cents",
+        "NetProceeds_0 = 5,000,000 - 100,000 = 4,900,000 cents; TotalCost = 6,691,594 - 4,900,000 = 1,791,594 cents",
+        "Monthly IRR r_m = 0.545832% -> True Nominal APR = 12 * r_m = 6.5500% -> 655 bps (6.55%, +1.05% markup); EAR = (1.00545832)^12 - 1 = 6.7502% -> 675 bps (6.75%)"
+      ]
+    },
+    {
+      "id": "APR-O8-ZERO-INSTALLMENT-COMBO-DISCOUNT-AND-FEES",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "Consumer-Credit-Combined-Upfront-And-Periodic-Fee-IRR"
+      ],
+      "input": {
+        "scenarioMode": "zeroInstallment",
+        "loanPrincipal": "2400",
+        "statedRatePct": "0.00",
+        "termMonths": "12",
+        "upfrontFee": "0",
+        "forfeitedCashDiscount": "120",
+        "installmentHandlingFee": "30",
+        "monthlyFee": "5"
+      },
+      "expected": {
+        "netProceedsCents": "225000",
+        "upfrontDeductionCents": "15000",
+        "regPaymentCents": "20500",
+        "finalPaymentCents": "20500",
+        "totalMonthlyFeesCents": "6000",
+        "totalFeesAndDiscountCents": "21000",
+        "totalPaidCents": "246000",
+        "totalCostCents": "21000",
+        "monthlyRateMicroPct": "14002",
+        "trueAprBps": "1680",
+        "trueEarBps": "1816",
+        "hiddenMarkupBps": "1680"
+      },
+      "derivation": [
+        "2,400.00 item on 12m 0% installment with 120.00 forfeited cash discount + 30.00 card handling fee + 5.00/mo service fee",
+        "NetProceeds_0 = 2,400 - 120 - 30 = 2,250.00 (225,000 cents); 12 equal monthly payments of 200 + 5 = 205.00 (20,500 cents); TotalPaid = 246,000 cents; TotalCost = 21,000 cents",
+        "Monthly IRR r_m = 1.40022% -> True Nominal APR = 16.8026% -> 1,680 bps (16.80%); EAR = (1.0140022)^12 - 1 = 18.1590% -> 1,816 bps (18.16%)"
+      ]
+    },
+    {
+      "id": "APR-O9-EXTREME-SHORT-TERM-330419-EAR",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "12-CFR-1026.22-Extreme-Prepaid-Fee-IRR",
+        "EU-CCD-TAEG-Compounded-Annual-Identity"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "1000",
+        "statedRatePct": "0.00",
+        "termMonths": "3",
+        "upfrontFee": "700",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "0"
+      },
+      "expected": {
+        "netProceedsCents": "30000",
+        "upfrontDeductionCents": "70000",
+        "regPaymentCents": "33333",
+        "finalPaymentCents": "33334",
+        "periodsActual": "3",
+        "totalPaidCents": "100000",
+        "totalCostCents": "70000",
+        "monthlyRateMicroPct": "964565",
+        "trueAprBps": "115748",
+        "trueEarBps": "33041930",
+        "hiddenMarkupBps": "115748"
+      },
+      "derivation": [
+        "1,000.00 short-term loan over 3 months at 0% stated rate with 700.00 upfront fee -> NetProceeds_0 = 300.00 (30,000 cents)",
+        "Scheduled payments: 33,333 cents (months 1..2) and 33,334 cents (month 3); TotalPaid = 100,000 cents, TotalCost = 70,000 cents",
+        "Unique positive root of 30,000 = 33,333/(1+r) + 33,333/(1+r)^2 + 33,334/(1+r)^3 is r_m = 0.9645649983287... (96.4565% per month = 964,565 micro-pct)",
+        "Nominal APR = 12 * r_m = 1,157.4780% -> 115,748 bps (1,157.48%); Exact EAR = (1 + r_m)^12 - 1 = 3,304.192954... = 330,419.2954% -> 33,041,930 bps (330,419.30%)"
+      ]
+    },
+    {
+      "id": "APR-O10-NEAR-HALFWAY-272772-EAR",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "Validated-Interval-BigInt-IRR-Halfway-Boundary"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "180",
+        "statedRatePct": "39.18",
+        "termMonths": "2",
+        "upfrontFee": "80",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "33"
+      },
+      "expected": {
+        "netProceedsCents": "10000",
+        "regPaymentCents": "12743",
+        "finalPaymentCents": "12744",
+        "periodsActual": "2",
+        "totalPaidCents": "25487",
+        "totalCostCents": "15487",
+        "trueEarBps": "27277292"
+      },
+      "derivation": [
+        "180.00 loan over 2 months at 39.18% stated rate with 80.00 upfront fee + 33.00/mo fee -> NetProceeds_0 = 10,000 cents, payments = 12,743 and 12,744 cents",
+        "Exact positive root of 10000*x^2 - 12743*x - 12744 = 0 gives (x^12 - 1) = 2,727.72924975... = 272,772.924975% -> strictly below .925 halfway threshold -> 27,277,292 bps (272,772.92%)"
+      ]
+    },
+    {
+      "id": "APR-O11-300M-DYADIC-TAIL-204112-APR",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "global-apr-lab-v1",
+      "sourceRefs": [
+        "Exact-Rational-Polynomial-Sign-Boundary-Test"
+      ],
+      "input": {
+        "scenarioMode": "feeLoan",
+        "loanPrincipal": "185",
+        "statedRatePct": "28.69",
+        "termMonths": "300",
+        "upfrontFee": "153",
+        "forfeitedCashDiscount": "0",
+        "installmentHandlingFee": "0",
+        "monthlyFee": "50"
+      },
+      "expected": {
+        "netProceedsCents": "3200",
+        "regPaymentCents": "5443",
+        "finalPaymentCents": "5205",
+        "periodsActual": "274",
+        "monthlyRateMicroPct": "1700937",
+        "trueAprBps": "204112",
+        "trueEarMicroPct": "150720225324"
+      },
+      "derivation": [
+        "185.00 principal at 28.69% stated rate over 300 months amortizes in 274 periods (base 443 cents/mo, final 205 cents); +50.00/mo fee -> A = 5,443, B = 5,205; NetProceeds_0 = 3,200 cents",
+        "Perpetuity asymptote A / P_0 = 5,443 / 3,200 = 1.7009375 exact (monthly rate 170.09375%, nominal APR 2,041.125% exact half-way boundary)",
+        "Finite 274-period tail (-x^-274 ~ -10^-118) pulls true IRR strictly below 170.09375% -> exact HALF_UP monthlyRateMicroPct = 1,700,937 (170.0937%) and trueAprBps = 204,112 (2,041.12%)"
+      ]
+    }
+  ],
+  "r230Probes": {
+    "amount": {
+      "basis": "APR-LAB-AMOUNT-001: Whole non-negative currency units up to 50,000,000 rejecting decimal fractions and malformed separators",
+      "digits": 0,
+      "decimal": ".",
+      "allowGrouping": false,
+      "signed": false,
+      "empty": null,
+      "zero": 0,
+      "max": "50000000",
+      "grouped": [
+        "1,000",
+        null
+      ],
+      "extra": [
+        [
+          "10000",
+          10000
+        ],
+        [
+          "10000.50",
+          null
+        ],
+        [
+          "10000,50",
+          null
+        ],
+        [
+          "1,2,3",
+          null
+        ],
+        [
+          "-400",
+          null
+        ],
+        [
+          "50000000",
+          50000000
+        ],
+        [
+          "50000001",
+          null
+        ]
+      ]
+    },
+    "fields": {
+      "loanPrincipalField": {
+        "basis": "APR-LAB-FIELD-PRINCIPAL-001: Invalid or sub-minimum loanPrincipal retracts trueAprBps and recovers cleanly",
+        "field": "loanPrincipal",
+        "outputId": "trueAprBps",
+        "valid": [
+          "10000",
+          1229
+        ],
+        "cases": [
+          [
+            "",
+            null
+          ],
+          [
+            "99",
+            null
+          ],
+          [
+            "-1000",
+            null
+          ],
+          [
+            "10,000",
+            null
+          ],
+          [
+            "10000.50",
+            null
+          ],
+          [
+            "100000001",
+            null
+          ],
+          [
+            "20000",
+            911
+          ],
+          [
+            "10000",
+            1229
+          ]
+        ]
+      },
+      "upfrontFeeField": {
+        "basis": "APR-LAB-FIELD-UPFRONT-001: Upfront fee >= loanPrincipal or malformed text retracts with errorField=upfrontFee and recovers cleanly",
+        "field": "upfrontFee",
+        "outputId": "trueAprBps",
+        "valid": [
+          "400",
+          1229
+        ],
+        "cases": [
+          [
+            "",
+            null
+          ],
+          [
+            "-1",
+            null
+          ],
+          [
+            "10000",
+            null
+          ],
+          [
+            "400.50",
+            null
+          ],
+          [
+            "0",
+            820
+          ],
+          [
+            "400",
+            1229
+          ]
+        ]
+      },
+      "statedRatePctField": {
+        "basis": "APR-LAB-FIELD-RATE-001: Stated annual rate accepts hundredths 0.00..60.00% and retracts on excess precision or out-of-range values",
+        "field": "statedRatePct",
+        "outputId": "trueAprBps",
+        "valid": [
+          "6.00",
+          1229
+        ],
+        "cases": [
+          [
+            "",
+            null
+          ],
+          [
+            "-0.01",
+            null
+          ],
+          [
+            "6.125",
+            null
+          ],
+          [
+            "60.01",
+            null
+          ],
+          [
+            "0",
+            627
+          ],
+          [
+            "12.50",
+            1882
+          ]
+        ]
+      }
+    },
+    "boundaries": {
+      "netProceedsRetractionBoundary": {
+        "basis": "APR-LAB-BOUNDARY-PROCEEDS-001: Upfront fee must stay strictly below loan principal (NetProceeds_0 >= 1 unit) for unique monotone IRR",
+        "field": "upfrontFee",
+        "outputId": "netProceedsCents",
+        "before": [
+          {
+            "scenarioMode": "feeLoan",
+            "loanPrincipal": "10000",
+            "statedRatePct": "6.00",
+            "termMonths": "24",
+            "upfrontFee": "9999",
+            "monthlyFee": "10"
+          },
+          100
+        ],
+        "at": [
+          {
+            "scenarioMode": "feeLoan",
+            "loanPrincipal": "10000",
+            "statedRatePct": "6.00",
+            "termMonths": "24",
+            "upfrontFee": "10000",
+            "monthlyFee": "10"
+          },
+          null
+        ],
+        "after": [
+          {
+            "scenarioMode": "feeLoan",
+            "loanPrincipal": "10000",
+            "statedRatePct": "6.00",
+            "termMonths": "24",
+            "upfrontFee": "10001",
+            "monthlyFee": "10"
+          },
+          null
+        ]
+      },
+      "zeroInstallmentDiscountBoundary": {
+        "basis": "APR-LAB-BOUNDARY-DISCOUNT-001: Combined forfeited cash discount plus handling fee must stay strictly below sticker price",
+        "field": "forfeitedCashDiscount",
+        "outputId": "netProceedsCents",
+        "before": [
+          {
+            "scenarioMode": "zeroInstallment",
+            "loanPrincipal": "1000",
+            "termMonths": "12",
+            "forfeitedCashDiscount": "900",
+            "installmentHandlingFee": "99",
+            "monthlyFee": "0"
+          },
+          100
+        ],
+        "at": [
+          {
+            "scenarioMode": "zeroInstallment",
+            "loanPrincipal": "1000",
+            "termMonths": "12",
+            "forfeitedCashDiscount": "900",
+            "installmentHandlingFee": "100",
+            "monthlyFee": "0"
+          },
+          null
+        ],
+        "after": [
+          {
+            "scenarioMode": "zeroInstallment",
+            "loanPrincipal": "1000",
+            "termMonths": "12",
+            "forfeitedCashDiscount": "950",
+            "installmentHandlingFee": "100",
+            "monthlyFee": "0"
+          },
+          null
+        ]
+      },
+      "zeroCostAprBoundary": {
+        "basis": "APR-LAB-BOUNDARY-ZEROCOST-001: Zero borrowing cost yields exact 0.00% APR and strictly positive cost yields positive monotone APR",
+        "field": "upfrontFee",
+        "outputId": "trueAprBps",
+        "before": [
+          {
+            "scenarioMode": "feeLoan",
+            "loanPrincipal": "12000",
+            "statedRatePct": "0.00",
+            "termMonths": "12",
+            "upfrontFee": "0",
+            "monthlyFee": "0"
+          },
+          0
+        ],
+        "at": [
+          {
+            "scenarioMode": "feeLoan",
+            "loanPrincipal": "12000",
+            "statedRatePct": "0.00",
+            "termMonths": "12",
+            "upfrontFee": "1",
+            "monthlyFee": "0"
+          },
+          2
+        ],
+        "after": [
+          {
+            "scenarioMode": "feeLoan",
+            "loanPrincipal": "12000",
+            "statedRatePct": "0.00",
+            "termMonths": "12",
+            "upfrontFee": "100",
+            "monthlyFee": "0"
+          },
+          155
+        ]
+      }
+    }
+  }
+}
