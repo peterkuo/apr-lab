@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "engineVersion": "1.0.0",
-  "uiVersion": "1.1.0",
+  "uiVersion": "1.2.0",
   "compilerVersion": "1.0.0",
   "r254Revision": 1,
   "rulePackVersion": "2026.1.0.0",
@@ -10,10 +10,10 @@
     "finance.irr": "1.0.0"
   },
   "hashes": {
-    "runtime": "a4058d25e8cc33849a3c62f9d10892b847021bb7648eda0b75ac5a3087868349",
-    "browserBundle": "24360c15a15997418eb731866a36faccd3839bcafb8a79f0c7185b827bf1a5f2",
-    "stylesheet": "a0282e945d6c185f875b1889953de10193021d27985e8de56f7c8591d85b4872",
-    "descriptor": "d61f4d15d13535c358050306882101ceb17575aa55da35e374228679ffe27624",
+    "runtime": "bf1c334f60a235dfdd2df31b79c0b17ac095d31b698ef85cb37c4ba5926d45fd",
+    "browserBundle": "7c554054129cabfe7f03a0622cca95885d93e32cb5ea5241411c9fc215804051",
+    "stylesheet": "b1b9e1f60719835406777920e393a31dffa666833ab9854ceb84673c5c51621c",
+    "descriptor": "9e79ea4cf640b9d64f0691dc0ff4c40e46d1bde0d596a3bea761a5c457895ff1",
     "oracles": "961f7b6f20166ded25a63140f28aafa9a8e65c969208322a06f2e425ab4e6c0e",
     "probes": "622e0573ba6b0bc9a0837f135176d8dfff0943ecebeb6a8708f589265ae87756"
   }

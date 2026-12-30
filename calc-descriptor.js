@@ -43,7 +43,7 @@
     }
   ],
   "format": {
-    "currency": "XTS",
+    "currency": "XXX",
     "moneyDigits": 2,
     "decimal": ".",
     "group": ",",

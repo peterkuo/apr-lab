@@ -1725,6 +1725,400 @@ function p12ComparePlans(plans, { objective = 'minCost' } = {}) {
   };
 }
 
+// P09b: Multi-Debt Snowball vs Avalanche vs Minimum-Only Baseline Simulator (`finance.debtPayoff@1.0.0`)
+// Operates 100% in exact BigInt minor units with constant monthly budget rollover (Snowball & Avalanche)
+// versus non-rollover fixed-minimum baseline, enforcing principal conservation every month.
+function p09DebtPayoffCompare(inputs = {}) {
+  const maxMonths = Number(inputs.maxMonths ?? 600);
+  const rounding = inputs.rounding || 'HALF_UP';
+  if (!Number.isInteger(maxMonths) || maxMonths < 1 || maxMonths > 1200) {
+    return { status: 'invalid', value: null, reason: 'invalid-debt-max-months' };
+  }
+  const extraMonthlyMinor = toBigIntStrict(inputs.extraMonthlyMinor ?? 0n);
+  if (extraMonthlyMinor < 0n) {
+    return { status: 'outOfRange', value: null, reason: 'negative-extra-payment' };
+  }
+
+  const slots = [];
+  for (let i = 1; i <= 4; i++) {
+    const enabledRaw = inputs[`d${i}Enabled`];
+    const enabled = enabledRaw === true || enabledRaw === 'true';
+    const bal = toBigIntStrict(inputs[`d${i}BalanceMinor`] ?? 0n);
+    const apr = toBigIntStrict(inputs[`d${i}AprBps`] ?? 0n);
+    const minPay = toBigIntStrict(inputs[`d${i}MinPayMinor`] ?? 0n);
+    if (bal < 0n || apr < 0n || apr > 100000n || minPay < 0n) {
+      return { status: 'outOfRange', value: null, reason: `invalid-debt-slot-${i}` };
+    }
+    slots.push({ slot: i, enabled: enabled && bal > 0n, balanceMinor: bal, aprBps: apr, minPayMinor: minPay });
+  }
+
+  const activeSlots = slots.filter(s => s.enabled);
+  if (activeSlots.length === 0) {
+    return { status: 'outOfRange', value: null, reason: 'no-active-debts' };
+  }
+
+  const totalInitialBalanceMinor = activeSlots.reduce((acc, s) => acc + s.balanceMinor, 0n);
+  const scheduledMinSumMinor = activeSlots.reduce((acc, s) => acc + s.minPayMinor, 0n);
+  const monthlyBudgetMinor = scheduledMinSumMinor + extraMonthlyMinor;
+  const month1TotalInterestMinor = activeSlots.reduce(
+    (acc, s) => acc + (s.aprBps === 0n ? 0n : divRoundBigInt(s.balanceMinor * s.aprBps, 120000n, rounding)),
+    0n
+  );
+
+  function runStrategy(mode) {
+    const working = slots.map(s => ({
+      slot: s.slot,
+      active: s.enabled,
+      bal: s.enabled ? s.balanceMinor : 0n,
+      apr: s.aprBps,
+      minPay: s.minPayMinor,
+      paidOffMonth: 0
+    }));
+
+    const firstRanked = working
+      .filter(w => w.active)
+      .sort((a, b) => {
+        if (mode === 'avalanche') {
+          if (b.apr !== a.apr) return b.apr > a.apr ? 1 : -1;
+          if (a.bal !== b.bal) return a.bal < b.bal ? -1 : 1;
+          return a.slot - b.slot;
+        }
+        if (a.bal !== b.bal) return a.bal < b.bal ? -1 : 1;
+        if (b.apr !== a.apr) return b.apr > a.apr ? 1 : -1;
+        return a.slot - b.slot;
+      });
+    const firstTargetSlot = firstRanked[0]?.slot ?? 0;
+
+    let totalInterest = 0n;
+    let totalPaid = 0n;
+    let totalPrincipalPaid = 0n;
+    let months = 0;
+    const payoffOrder = [];
+
+    for (let m = 1; m <= maxMonths; m++) {
+      const prevTotalBal = working.reduce((acc, w) => acc + w.bal, 0n);
+      if (prevTotalBal === 0n) break;
+      months = m;
+
+      let remPool = mode === 'baseline' ? 0n : monthlyBudgetMinor;
+      let monthInterest = 0n;
+      let monthPaid = 0n;
+
+      for (const w of working) {
+        if (w.bal <= 0n) {
+          w.due = 0n;
+          continue;
+        }
+        const interest = w.apr === 0n ? 0n : divRoundBigInt(w.bal * w.apr, 120000n, rounding);
+        monthInterest += interest;
+        w.due = w.bal + interest;
+      }
+
+      // Step 1: Pay each active debt's scheduled minimum up to w.due
+      for (const w of working) {
+        if (w.due <= 0n) continue;
+        const basePay = w.due < w.minPay ? w.due : w.minPay;
+        w.due -= basePay;
+        monthPaid += basePay;
+        if (mode !== 'baseline') {
+          remPool -= basePay;
+        }
+      }
+
+      // Step 2: Cascade remaining budget pool across active debts in strategy priority order
+      if (mode !== 'baseline' && remPool > 0n) {
+        const candidates = working
+          .filter(w => w.due > 0n)
+          .sort((a, b) => {
+            if (mode === 'avalanche') {
+              if (b.apr !== a.apr) return b.apr > a.apr ? 1 : -1;
+              if (a.due !== b.due) return a.due < b.due ? -1 : 1;
+              return a.slot - b.slot;
+            }
+            if (a.due !== b.due) return a.due < b.due ? -1 : 1;
+            if (b.apr !== a.apr) return b.apr > a.apr ? 1 : -1;
+            return a.slot - b.slot;
+          });
+        for (const c of candidates) {
+          if (remPool <= 0n) break;
+          const extraPay = c.due < remPool ? c.due : remPool;
+          c.due -= extraPay;
+          monthPaid += extraPay;
+          remPool -= extraPay;
+        }
+      }
+
+      let nextTotalBal = 0n;
+      const newlyCleared = [];
+      for (const w of working) {
+        const wasPos = w.bal > 0n;
+        w.bal = w.due;
+        nextTotalBal += w.bal;
+        if (wasPos && w.bal === 0n) {
+          w.paidOffMonth = m;
+          newlyCleared.push(w);
+        }
+      }
+      newlyCleared.sort((a, b) => a.slot - b.slot);
+      for (const w of newlyCleared) payoffOrder.push(w.slot);
+
+      totalInterest += monthInterest;
+      totalPaid += monthPaid;
+      totalPrincipalPaid += (prevTotalBal - nextTotalBal);
+
+      if (nextTotalBal === 0n) {
+        break;
+      }
+      // Monotone non-amortization abort: if total balance failed to shrink, constant budget can never amortize it!
+      if (nextTotalBal >= prevTotalBal) {
+        return { payable: false };
+      }
+    }
+
+    const endingBal = working.reduce((acc, w) => acc + w.bal, 0n);
+    if (endingBal > 0n) {
+      return { payable: false };
+    }
+    if (totalPrincipalPaid !== totalInitialBalanceMinor || totalPaid !== totalInitialBalanceMinor + totalInterest) {
+      throw new Error('Debt payoff conservation invariant violated');
+    }
+
+    let orderDigits = 0n;
+    for (const s of payoffOrder) {
+      orderDigits = orderDigits * 10n + BigInt(s);
+    }
+    const paidMonths = working.filter(w => w.active).map(w => w.paidOffMonth);
+    const firstClearedMonth = paidMonths.length > 0 ? Math.min(...paidMonths) : 0;
+
+    return {
+      payable: true,
+      months,
+      totalInterest,
+      totalPaid,
+      firstTargetSlot,
+      firstClearedMonth,
+      orderDigits,
+      slotMonths: working.map(w => (w.active ? BigInt(w.paidOffMonth) : 0n))
+    };
+  }
+
+  const avalanche = runStrategy('avalanche');
+  const snowball = runStrategy('snowball');
+  if (!avalanche.payable || !snowball.payable) {
+    return { status: 'outOfRange', value: null, reason: 'unpayable-within-horizon' };
+  }
+  const baseline = runStrategy('baseline');
+
+  return {
+    status: 'ok',
+    value: {
+      activeDebtCount: BigInt(activeSlots.length),
+      totalInitialBalanceMinor,
+      scheduledMinSumMinor,
+      monthlyBudgetMinor,
+      month1TotalInterestMinor,
+      avalancheMonths: BigInt(avalanche.months),
+      avalancheInterestMinor: avalanche.totalInterest,
+      avalancheTotalPaidMinor: avalanche.totalPaid,
+      avalancheFirstSlot: BigInt(avalanche.firstTargetSlot),
+      avalancheFirstClearedMonths: BigInt(avalanche.firstClearedMonth),
+      avalancheOrderCode: avalanche.orderDigits,
+      avalancheD1Months: avalanche.slotMonths[0],
+      avalancheD2Months: avalanche.slotMonths[1],
+      avalancheD3Months: avalanche.slotMonths[2],
+      avalancheD4Months: avalanche.slotMonths[3],
+      snowballMonths: BigInt(snowball.months),
+      snowballInterestMinor: snowball.totalInterest,
+      snowballTotalPaidMinor: snowball.totalPaid,
+      snowballFirstSlot: BigInt(snowball.firstTargetSlot),
+      snowballFirstClearedMonths: BigInt(snowball.firstClearedMonth),
+      snowballOrderCode: snowball.orderDigits,
+      snowballD1Months: snowball.slotMonths[0],
+      snowballD2Months: snowball.slotMonths[1],
+      snowballD3Months: snowball.slotMonths[2],
+      snowballD4Months: snowball.slotMonths[3],
+      avalancheSavesVsSnowballMinor: snowball.totalInterest - avalanche.totalInterest,
+      avalancheMonthsDiffVsSnowball: BigInt(snowball.months - avalanche.months),
+      baselinePayable: baseline.payable,
+      baselineMonths: baseline.payable ? BigInt(baseline.months) : 0n,
+      baselineInterestMinor: baseline.payable ? baseline.totalInterest : 0n,
+      baselineTotalPaidMinor: baseline.payable ? baseline.totalPaid : 0n,
+      avalancheSavesVsBaselineMinor: baseline.payable ? (baseline.totalInterest - avalanche.totalInterest) : 0n,
+      avalancheMonthsSavedVsBaseline: baseline.payable ? BigInt(baseline.months - avalanche.months) : 0n,
+      snowballSavesVsBaselineMinor: baseline.payable ? (baseline.totalInterest - snowball.totalInterest) : 0n,
+      snowballMonthsSavedVsBaseline: baseline.payable ? BigInt(baseline.months - snowball.months) : 0n
+    }
+  };
+}
+
+// P10c: 31-Day Monthly Household Cashflow & Low-Water-Mark Ledger (`ledger.dailyCashflow@1.0.0`)
+// Clamps day-31 items to month-end on 28/29/30-day months, supports explicit same-day ordering
+// ('expensesFirst' conservative intraday check vs 'incomesFirst'), and computes exact Day-1 buffer requirements.
+function p10MonthlyCashflowCalendar(inputs = {}) {
+  const startingBalanceMinor = toBigIntStrict(inputs.startingBalanceMinor ?? 0n);
+  const safetyFloorMinor = toBigIntStrict(inputs.safetyFloorMinor ?? 0n);
+  const daysBig = toBigIntStrict(inputs.daysInMonth ?? 30n);
+  const N = Number(daysBig);
+  const sameDayOrder = String(inputs.sameDayOrder || 'expensesFirst');
+  const maxItems = Number(inputs.maxItems ?? 8);
+
+  if (!Number.isInteger(N) || N < 28 || N > 31 || safetyFloorMinor < 0n) {
+    return { status: 'outOfRange', value: null, reason: 'invalid-calendar-parameters' };
+  }
+  if (sameDayOrder !== 'expensesFirst' && sameDayOrder !== 'incomesFirst') {
+    return { status: 'invalid', value: null, reason: 'invalid-same-day-order' };
+  }
+
+  const incByDay = Array(32).fill(0n);
+  const expByDay = Array(32).fill(0n);
+  let activeItemCount = 0n;
+  let clampedMonthEndCount = 0n;
+  let totalIncomeMinor = 0n;
+  let totalExpenseMinor = 0n;
+
+  for (let i = 1; i <= maxItems; i++) {
+    const enRaw = inputs[`item${i}Enabled`];
+    if (enRaw === undefined) continue;
+    const enabled = enRaw === true || enRaw === 'true';
+    const kind = String(inputs[`item${i}Kind`] || 'expense');
+    const dayRaw = toBigIntStrict(inputs[`item${i}Day`] ?? 1n);
+    const amt = toBigIntStrict(inputs[`item${i}AmountMinor`] ?? 0n);
+    const dayNum = Number(dayRaw);
+    if (kind !== 'income' && kind !== 'expense') {
+      return { status: 'invalid', value: null, reason: `invalid-item-kind-${i}` };
+    }
+    if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > 31 || amt < 0n) {
+      return { status: 'outOfRange', value: null, reason: `invalid-item-bounds-${i}` };
+    }
+    if (!enabled || amt === 0n) continue;
+
+    activeItemCount += 1n;
+    const effDay = dayNum > N ? N : dayNum;
+    if (dayNum > N) clampedMonthEndCount += 1n;
+
+    if (kind === 'income') {
+      incByDay[effDay] += amt;
+      totalIncomeMinor += amt;
+    } else {
+      expByDay[effDay] += amt;
+      totalExpenseMinor += amt;
+    }
+  }
+
+  let delta = 0n;
+  let minDelta = 0n;
+  let minDeltaDay = 1;
+  let maxDelta = 0n;
+  let maxDeltaDay = 1;
+  let firstOverdraftDay = startingBalanceMinor < 0n ? 1 : 0;
+  let firstBelowFloorDay = startingBalanceMinor < safetyFloorMinor ? 1 : 0;
+  let daysNegativeEodCount = 0n;
+  let daysBelowFloorEodCount = 0n;
+
+  const dayEod = {};
+  const dayLow = {};
+
+  function observeCheckpoint(curDelta, dayIndex) {
+    if (curDelta < minDelta) {
+      minDelta = curDelta;
+      minDeltaDay = dayIndex;
+    }
+    if (curDelta > maxDelta) {
+      maxDelta = curDelta;
+      maxDeltaDay = dayIndex;
+    }
+    const bal = startingBalanceMinor + curDelta;
+    if (bal < 0n && firstOverdraftDay === 0) {
+      firstOverdraftDay = dayIndex;
+    }
+    if (bal < safetyFloorMinor && firstBelowFloorDay === 0) {
+      firstBelowFloorDay = dayIndex;
+    }
+  }
+
+  for (let d = 1; d <= N; d++) {
+    const inc = incByDay[d];
+    const exp = expByDay[d];
+    let lowDeltaToday = delta;
+
+    if (sameDayOrder === 'expensesFirst') {
+      if (exp > 0n) {
+        delta -= exp;
+        if (delta < lowDeltaToday) lowDeltaToday = delta;
+        observeCheckpoint(delta, d);
+      }
+      if (inc > 0n) {
+        delta += inc;
+        observeCheckpoint(delta, d);
+      }
+    } else {
+      if (inc > 0n) {
+        delta += inc;
+        observeCheckpoint(delta, d);
+      }
+      if (exp > 0n) {
+        delta -= exp;
+        if (delta < lowDeltaToday) lowDeltaToday = delta;
+        observeCheckpoint(delta, d);
+      }
+    }
+
+    const eodBal = startingBalanceMinor + delta;
+    const lowBal = startingBalanceMinor + lowDeltaToday;
+    dayEod[`day${d}EodMinor`] = eodBal;
+    dayLow[`day${d}LowMinor`] = lowBal;
+    if (eodBal < 0n) daysNegativeEodCount += 1n;
+    if (eodBal < safetyFloorMinor) daysBelowFloorEodCount += 1n;
+  }
+
+  const endingBalanceMinor = startingBalanceMinor + delta;
+  if (delta !== totalIncomeMinor - totalExpenseMinor) {
+    throw new Error('Daily cashflow conservation invariant violated');
+  }
+
+  for (let d = N + 1; d <= 31; d++) {
+    dayEod[`day${d}EodMinor`] = endingBalanceMinor;
+    dayLow[`day${d}LowMinor`] = endingBalanceMinor;
+  }
+
+  const lowestBalanceMinor = startingBalanceMinor + minDelta;
+  const peakBalanceMinor = startingBalanceMinor + maxDelta;
+  const requiredStartingBalanceForZeroMinor = minDelta < 0n ? -minDelta : 0n;
+  const requiredStartingBalanceForFloorMinor = safetyFloorMinor - minDelta;
+  const rawShortfallToZero = -lowestBalanceMinor;
+  const maxOverdraftGapMinor = rawShortfallToZero > 0n ? rawShortfallToZero : 0n;
+  const rawBufferGap = safetyFloorMinor - lowestBalanceMinor;
+  const additionalBufferNeededMinor = rawBufferGap > 0n ? rawBufferGap : 0n;
+
+  return {
+    status: 'ok',
+    value: {
+      activeItemCount,
+      clampedMonthEndCount,
+      totalIncomeMinor,
+      totalExpenseMinor,
+      netMonthlyChangeMinor: delta,
+      endingBalanceMinor,
+      lowestBalanceMinor,
+      lowestBalanceDay: BigInt(minDeltaDay),
+      peakBalanceMinor,
+      peakBalanceDay: BigInt(maxDeltaDay),
+      hasOverdraft: lowestBalanceMinor < 0n,
+      firstOverdraftDay: BigInt(firstOverdraftDay),
+      belowSafetyFloor: lowestBalanceMinor < safetyFloorMinor,
+      firstBelowFloorDay: BigInt(firstBelowFloorDay),
+      daysNegativeEodCount,
+      daysBelowFloorEodCount,
+      maxOverdraftGapMinor,
+      requiredStartingBalanceForZeroMinor,
+      requiredStartingBalanceForFloorMinor,
+      additionalBufferNeededMinor,
+      ...dayEod,
+      ...dayLow
+    }
+  };
+}
+
   // --- [validate] ---
 // Programmatic JSON Schema + Semantic + Engineering Budget + DAG Topological Validator.
 // Enforces the anti-bloat & security rules: no eval, no unregistered modules, no cyclic nodes,
@@ -1884,6 +2278,9 @@ function validateDescriptor(descriptor, { registeredModules = new Map() } = {}) 
   // Format checks
   const fmt = descriptor.format;
   if (!/^[A-Z]{3}$/.test(fmt.currency || '')) errors.push('format.currency must be 3-letter uppercase code');
+  if (descriptor.mode === 'production' && fmt.currency === 'XTS') {
+    errors.push('format.currency cannot use test code "XTS" in production mode (use ISO 4217 currency or "XXX")');
+  }
   if (![0, 1, 2, 3].includes(fmt.moneyDigits)) errors.push('format.moneyDigits must be 0..3');
   if (!['.', ','].includes(fmt.decimal)) errors.push('format.decimal must be "." or ","');
   if (!ROUNDING_MODES.includes(fmt.rounding)) errors.push(`format.rounding must be one of ${ROUNDING_MODES.join(',')}`);
@@ -2157,6 +2554,24 @@ function createBuiltinFormulaRegistry() {
     level: 2,
     evaluate(inputs) {
       return p10PeriodicIrr(inputs);
+    }
+  });
+
+  register({
+    id: 'finance.debtPayoff',
+    version: '1.0.0',
+    level: 2,
+    evaluate(inputs) {
+      return p09DebtPayoffCompare(inputs);
+    }
+  });
+
+  register({
+    id: 'ledger.dailyCashflow',
+    version: '1.0.0',
+    level: 2,
+    evaluate(inputs) {
+      return p10MonthlyCashflowCalendar(inputs);
     }
   });
 
@@ -2727,7 +3142,68 @@ function createCalculatorEngine(descriptor, {
 // calculator-kit Shared UI Controllers & Archive-Safe Persistence Layer (R&D 2 — Hardened post Codex Audit).
 // Every browser persistence & download call strictly complies with offline.mjs,
 // history.mjs (fixedHTML), R245 cross-tab safety, and stability-lint.mjs --strict.
-const UI_RUNTIME_VERSION = '1.1.0';
+const UI_RUNTIME_VERSION = '1.2.0';
+
+// R266 Shared RTL BiDi & Sign-After-Rounding Helpers
+function isolateLtr(text, isRtl = false) {
+  const s = String(text ?? '');
+  return isRtl ? `\u2066${s}\u2069` : s;
+}
+function formatMoneyBidi(minor, {
+  symbol = '',
+  digits = 2,
+  forceDecimals = false,
+  signed = false,
+  locale = 'en-US',
+  isRtl = false,
+  prefix = '',
+  suffix = ''
+} = {}) {
+  const d = Math.max(0, Math.min(3, Number(digits) || 0));
+  const scale = 10 ** d;
+  const m = typeof minor === 'bigint' ? Number(minor) : Math.round(Number(minor));
+  const absM = Math.abs(m);
+  const showDecimals = d > 0 && (forceDecimals || (absM % scale !== 0));
+  const fracDigits = showDecimals ? d : 0;
+  const roundedMag = showDecimals ? absM : Math.round(absM / scale);
+  const numVal = showDecimals ? roundedMag / scale : roundedMag;
+  const body = numVal.toLocaleString(locale, {
+    minimumFractionDigits: fracDigits,
+    maximumFractionDigits: fracDigits
+  });
+  let sign = '';
+  if (roundedMag > 0) {
+    if (m < 0) sign = '−';
+    else if (signed && m > 0) sign = '+';
+  }
+  const core = `${prefix}${sign}${symbol}${body}${suffix}`;
+  return isolateLtr(core, isRtl);
+}
+function retractDerivedOutputs(ids = [], {
+  placeholder = '—',
+  doc = typeof document !== 'undefined' ? document : null
+} = {}) {
+  if (!doc) return 0;
+  let count = 0;
+  const seen = new Set();
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const node = typeof doc.getElementById === 'function' ? doc.getElementById(id) : null;
+    if (node) {
+      node.textContent = placeholder;
+      count += 1;
+    }
+  }
+  if (typeof doc.querySelectorAll === 'function') {
+    for (const node of doc.querySelectorAll('[data-derived-output]')) {
+      if (node.id && seen.has(node.id)) continue;
+      node.textContent = placeholder;
+      count += 1;
+    }
+  }
+  return count;
+}
 
 function serializePlainOrThrow(obj) {
   if (obj === undefined || typeof obj === 'function' || typeof obj === 'symbol' || typeof obj === 'bigint') {
@@ -4297,6 +4773,8 @@ function mountCalculatorWorkbench(config) {
     counters = [],
     toggles = [],
     presets = [],
+    derivedOutputIds = [],
+    retractPlaceholder = '—',
     renderView,
     buildSharePayload = null,
     buildCsvRows = null,
@@ -4759,6 +5237,9 @@ function mountCalculatorWorkbench(config) {
     }
     if (retracted) {
       clearCopyFallback(dom.copyFallbackBox, dom.copyFallbackArea);
+      if (!lastEval || lastEval.skipAutoRetract !== true) {
+        retractDerivedOutputs(derivedOutputIds, { placeholder: retractPlaceholder, doc: document });
+      }
     }
     syncHistoryButtons();
   }
@@ -5171,6 +5652,9 @@ function mountCalculatorWorkbench(config) {
     copyTextWithFallback,
     downloadCsvSnapshot,
     triggerGuardedPrint,
+    isolateLtr,
+    formatMoneyBidi,
+    retractDerivedOutputs,
     createStrictStateSchema,
     mountCalculatorWorkbench
   });
